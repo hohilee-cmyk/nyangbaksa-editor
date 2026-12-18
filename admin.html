@@ -1,0 +1,172 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>냥박사 에디터 관리자</title>
+<style>
+body{font-family:-apple-system,'Malgun Gothic',sans-serif;margin:0;padding:16px;background:#f6f7f8;color:#111;max-width:1100px;margin:auto}
+h1{font-size:22px}h2{font-size:17px}.card{background:#fff;border-radius:14px;padding:16px;margin:14px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+input,textarea,select{width:100%;box-sizing:border-box;padding:11px;border:1px solid #ccc;border-radius:9px;margin:6px 0;font-size:15px}
+textarea{min-height:420px;font-family:ui-monospace,monospace;font-size:13px;line-height:1.5}
+button{padding:12px 16px;margin:5px 4px 5px 0;border:0;border-radius:9px;background:#03c75a;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+button.sub{background:#333}button.gray{background:#e9ecef;color:#111}button.danger{background:#d92d20}
+.note{font-size:13px;color:#555;line-height:1.6}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+#files{max-height:360px;overflow:auto;border:1px solid #eee;border-radius:10px}
+.file{padding:10px 12px;border-bottom:1px solid #eee;cursor:pointer;word-break:break-all}.file:hover,.file.sel{background:#e8f7ee}
+#status{white-space:pre-wrap;background:#111;color:#b7f7c8;border-radius:10px;padding:12px;min-height:44px;font-size:13px}
+#imgWrap{position:relative;display:inline-block;max-width:100%;touch-action:none;user-select:none}
+#preview{display:block;max-width:none;border-radius:8px}
+#handle{position:absolute;right:-10px;bottom:-10px;width:26px;height:26px;border-radius:50%;background:#03c75a;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.35);cursor:nwse-resize;touch-action:none}
+.hidden{display:none}
+</style></head><body>
+<h1>냥박사 에디터 관리자</h1>
+<p class="note">저장소 <b>hohilee-cmyk/nyangbaksa-editor</b> 파일을 등록·편집·삭제합니다. 토큰은 이 탭의 sessionStorage에만 저장되고 탭을 닫으면 사라집니다.</p>
+
+<section id="loginCard" class="card"><h2>관리자 로그인</h2>
+<label>GitHub Personal Access Token</label>
+<input id="token" type="password" autocomplete="off" placeholder="github_pat_...">
+<button id="loginBtn">로그인</button>
+<p class="note">발급: GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → 이 저장소만 선택 → Contents: Read and write 권한.</p></section>
+
+<section id="app" class="hidden">
+<div class="card"><button id="logoutBtn" class="gray">로그아웃</button><button id="refreshBtn" class="sub">파일 목록 새로고침</button><span id="who" class="note"></span></div>
+
+<div class="card"><h2>파일 목록</h2><div id="files"></div></div>
+
+<div class="card"><h2>파일 등록 / 편집</h2>
+<label>경로 (예: blog.html, images/new.jpg)</label><input id="path">
+<label>내용 (텍스트 파일)</label><textarea id="content"></textarea>
+<button id="saveBtn">저장 (커밋)</button><button id="newBtn" class="sub">새 파일</button><button id="deleteBtn" class="danger">삭제</button>
+<p class="note">기존 텍스트 파일을 목록에서 누르면 불러옵니다. 새 경로는 등록, 기존 경로는 편집으로 저장됩니다.</p></div>
+
+<div class="card"><h2>이미지 크기 조절 후 업로드</h2>
+<input id="imgFile" type="file" accept="image/*">
+<p class="note">또는 파일 목록에서 이미지를 누르면 불러옵니다. 오른쪽 아래 초록 핸들을 마우스/손가락으로 드래그해 크기를 조절하세요.</p>
+<div style="overflow:auto;padding:14px 0"><div id="imgWrap" class="hidden"><img id="preview" alt="미리보기"><div id="handle"></div></div></div>
+<div class="row"><div><label>너비(px)</label><input id="imgW" type="number" min="10"></div><div><label>높이(px)</label><input id="imgH" type="number" min="10"></div><div><label>품질(0.1~1)</label><input id="quality" type="number" min="0.1" max="1" step="0.05" value="0.88"></div></div>
+<label>업로드 경로</label><input id="imgPath" value="images/upload.jpg">
+<button id="uploadImgBtn">조절한 크기로 업로드</button>
+<button id="downloadImgBtn" class="gray">조절한 이미지 다운로드</button></div>
+</section>
+
+<div class="card"><h2>상태</h2><div id="status">대기 중</div></div>
+
+<script>
+const OWNER='hohilee-cmyk',REPO='nyangbaksa-editor',BRANCH='main';
+let token=sessionStorage.getItem('gh_token')||'',currentSha=null,currentPath='',imgBitmap=null,imgRatio=1,imgMime='image/jpeg';
+const $=id=>document.getElementById(id);
+const status=m=>{$('status').textContent=typeof m==='string'?m:JSON.stringify(m,null,2)};
+const encPath=p=>p.split('/').map(encodeURIComponent).join('/');
+const b64enc=s=>btoa(unescape(encodeURIComponent(s)));
+const b64dec=s=>decodeURIComponent(escape(atob(s.replace(/\n/g,''))));
+async function api(path,opt={}){
+  const r=await fetch('https://api.github.com'+path,{...opt,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json',...(opt.headers||{})}});
+  const t=await r.text();let d;try{d=JSON.parse(t)}catch{d=t}
+  if(!r.ok)throw new Error(r.status+' '+(d.message||t));
+  return d;
+}
+async function login(){
+  token=$('token').value.trim()||token;
+  if(!token)return status('토큰을 입력하세요.');
+  try{
+    const me=await api('/user');
+    await api(`/repos/${OWNER}/${REPO}`);
+    sessionStorage.setItem('gh_token',token);
+    $('who').textContent=' 로그인: '+me.login;
+    $('loginCard').classList.add('hidden');$('app').classList.remove('hidden');
+    status('로그인 완료: '+me.login);
+    await listFiles();
+  }catch(e){status('로그인 실패: '+e.message)}
+}
+async function listFiles(){
+  try{
+    const d=await api(`/repos/${OWNER}/${REPO}/git/trees/${BRANCH}?recursive=1`);
+    const box=$('files');box.innerHTML='';
+    d.tree.filter(x=>x.type==='blob').forEach(x=>{
+      const div=document.createElement('div');div.className='file';div.textContent=x.path+' ('+x.size+' bytes)';
+      div.onclick=()=>openFile(x.path,div);box.appendChild(div);
+    });
+    status('파일 '+box.children.length+'개');
+  }catch(e){status('목록 실패: '+e.message)}
+}
+async function getFile(path){
+  return api(`/repos/${OWNER}/${REPO}/contents/${encPath(path)}?ref=${BRANCH}`);
+}
+async function openFile(path,el){
+  document.querySelectorAll('.file').forEach(x=>x.classList.remove('sel'));if(el)el.classList.add('sel');
+  try{
+    const d=await getFile(path);currentPath=path;currentSha=d.sha;$('path').value=path;
+    if(/\.(jpg|jpeg|png|webp|gif)$/i.test(path)){
+      $('imgPath').value=path;
+      await loadImageFromUrl(d.download_url);
+      status('이미지 불러옴: '+path);
+    }else{
+      $('content').value=b64dec(d.content);
+      status('불러옴: '+path);
+    }
+  }catch(e){status('불러오기 실패: '+e.message)}
+}
+async function putFile(path,base64,message){
+  let sha=null;
+  try{sha=(await getFile(path)).sha}catch(e){}
+  const body={message,content:base64,branch:BRANCH};if(sha)body.sha=sha;
+  return api(`/repos/${OWNER}/${REPO}/contents/${encPath(path)}`,{method:'PUT',body:JSON.stringify(body)});
+}
+async function saveText(){
+  const path=$('path').value.trim();if(!path)return status('경로를 입력하세요.');
+  try{const d=await putFile(path,b64enc($('content').value),'Update '+path);
+    currentSha=d.content.sha;status('저장 완료: '+path+'\n'+d.commit.html_url);await listFiles();
+  }catch(e){status('저장 실패: '+e.message)}
+}
+async function deleteFile(){
+  const path=$('path').value.trim();if(!path)return status('삭제할 경로를 입력하세요.');
+  if(!confirm(path+' 파일을 삭제할까요?'))return;
+  try{const f=await getFile(path);
+    const d=await api(`/repos/${OWNER}/${REPO}/contents/${encPath(path)}`,{method:'DELETE',body:JSON.stringify({message:'Delete '+path,sha:f.sha,branch:BRANCH})});
+    $('content').value='';status('삭제 완료: '+path+'\n'+d.commit.html_url);await listFiles();
+  }catch(e){status('삭제 실패: '+e.message)}
+}
+async function loadImage(blob){
+  imgBitmap=await createImageBitmap(blob);imgRatio=imgBitmap.height/imgBitmap.width;
+  imgMime=blob.type==='image/png'?'image/png':'image/jpeg';
+  const url=URL.createObjectURL(blob);$('preview').src=url;
+  setImgSize(Math.min(imgBitmap.width,900));
+  $('imgWrap').classList.remove('hidden');
+  status('이미지 원본: '+imgBitmap.width+'×'+imgBitmap.height);
+}
+async function loadImageFromUrl(url){const r=await fetch(url);await loadImage(await r.blob())}
+function setImgSize(w){
+  w=Math.max(10,Math.round(w));const h=Math.max(10,Math.round(w*imgRatio));
+  $('preview').style.width=w+'px';$('preview').style.height=h+'px';
+  $('imgW').value=w;$('imgH').value=h;
+}
+let drag=null;
+$('handle').addEventListener('pointerdown',e=>{drag={x:e.clientX,w:$('preview').clientWidth};e.target.setPointerCapture(e.pointerId);e.preventDefault()});
+$('handle').addEventListener('pointermove',e=>{if(drag)setImgSize(drag.w+(e.clientX-drag.x))});
+$('handle').addEventListener('pointerup',()=>drag=null);
+$('imgW').onchange=()=>setImgSize(+$('imgW').value);
+$('imgH').onchange=()=>setImgSize((+$('imgH').value)/imgRatio);
+$('imgFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('imgPath').value='images/'+f.name.replace(/\.[^.]+$/,'')+(f.type==='image/png'?'.png':'.jpg');await loadImage(f)};
+async function resizedBlob(){
+  if(!imgBitmap)throw new Error('이미지를 먼저 선택하세요.');
+  const w=+$('imgW').value,h=+$('imgH').value;
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  c.getContext('2d').drawImage(imgBitmap,0,0,w,h);
+  return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('이미지 변환 실패')),imgMime,+$('quality').value||0.88));
+}
+const blobB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=rej;r.readAsDataURL(b)});
+$('uploadImgBtn').onclick=async()=>{
+  try{const path=$('imgPath').value.trim();const blob=await resizedBlob();
+    const d=await putFile(path,await blobB64(blob),'Upload '+path);
+    status('이미지 업로드 완료: '+path+' ('+$('imgW').value+'×'+$('imgH').value+')\n'+d.commit.html_url);await listFiles();
+  }catch(e){status('업로드 실패: '+e.message)}
+};
+$('downloadImgBtn').onclick=async()=>{
+  try{const blob=await resizedBlob();const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=$('imgPath').value.split('/').pop()||'image.jpg';a.click();
+  }catch(e){status(e.message)}
+};
+$('loginBtn').onclick=login;
+$('logoutBtn').onclick=()=>{sessionStorage.removeItem('gh_token');location.reload()};
+$('refreshBtn').onclick=listFiles;
+$('saveBtn').onclick=saveText;
+$('deleteBtn').onclick=deleteFile;
+$('newBtn').onclick=()=>{$('path').value='';$('content').value='';currentSha=null;status('새 파일 경로와 내용을 입력하세요.')};
+if(token){$('token').value=token;login()}
+</script></body></html>
