@@ -1,0 +1,12 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>클립 에디터</title><style>body{font-family:-apple-system,'Malgun Gothic',sans-serif;margin:0;padding:16px;background:#f6f7f8;color:#111}h1{font-size:20px}.card{background:#fff;border-radius:14px;padding:16px;margin:14px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}button,a.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:14px;margin:8px 0;border:0;border-radius:10px;background:#03c75a;color:#fff;font-size:16px;font-weight:700;text-decoration:none}button.sub{background:#333}button.gray{background:#e9ecef;color:#111}textarea{width:100%;box-sizing:border-box;min-height:180px;padding:10px;border:1px solid #ddd;border-radius:10px;font-size:14px;line-height:1.6}img{width:100%;border-radius:10px;margin:6px 0}.done{background:#111!important}.note{font-size:13px;color:#555;line-height:1.6}</style></head><body>
+<h1>네이버 클립 에디터</h1><p class="note">순서: 영상 파일 선택(네이버 앱 클립 만들기) → 제목 복사·붙여넣기 → 설명 복사·붙여넣기 → 발행 후 고정 댓글에 같은 설명 붙여넣기</p>
+<div class="card"><h2>제목</h2><textarea id="title" style="min-height:60px" placeholder="오늘 영상 제목을 여기에"></textarea>
+<button onclick="cp(document.getElementById('title').value,this)">제목 복사</button></div>
+<div class="card"><h2>설명 / 고정 댓글 (링크·고지 포함)</h2><textarea id="desc">오늘의 특가 모아보기: https://hohilee-cmyk.github.io/nyangbaksa-deals/
+온핏 세트 보기: https://hohilee-cmyk.github.io/nyangbaksa-style/
+티스토리 특가 페이지: https://lifehohilee.tistory.com/pages/deals
+
+이 영상은 쿠팡 파트너스 등 제휴 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받을 수 있습니다.</textarea>
+<button class="sub" onclick="cp(document.getElementById('desc').value,this)">설명 복사</button>
+<button class="gray" onclick="cp(document.getElementById('desc').value,this)">고정 댓글용 복사</button></div>
+<a class="btn" href="index.html">처음으로</a><script>async function cp(t,b){try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()}const o=b.textContent;b.textContent='복사됐어요 ✓';b.classList.add('done');setTimeout(()=>{b.textContent=o;b.classList.remove('done')},1500)}</script></body></html>
